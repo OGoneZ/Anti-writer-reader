@@ -127,19 +127,73 @@
 
 ### 提交单位
 
-**每章一个 commit**，commit 范围必须包括本章产出的全部文件 + 数据库更新 + progress 更新。
+**每回合一个 commit**——双 Claude 协作模式下，W 和 R 每完成一轮各自的实际工作（非空轮）都立即 commit，让 git history 完整反映对抗过程。一章可能有 3-7 个 commit。
+
+### 回合 commit 类型表（核心）
+
+| 前缀 | 触发者 | 时机 | 必含产物 | 数据库更新 |
+|------|--------|------|----------|------------|
+| `draft(chXX)` | W | 工序0-2 完成第一稿 | 细纲+正文+协作状态+队列+日志 | ❌ |
+| `review(chXX)` | R | R1 首读 / R2 复读 完成 | 读者报告+(修改单)+协作状态+队列+日志 | ❌ |
+| `revise(chXX)` | W | 修改完成 | 修改后正文+协作状态+队列+日志 | ❌ |
+| `final(chXX)` | W | 工序3-5+漂移完成 | 质检+摘要+小说数据库.md+progress.md+协作状态+队列+日志 | ✅ **必须** |
+
+**只有 `final(chXX)` 才更新 `小说数据库.md` 和 `progress.md`**——保证主数据库始终反映通过审的最终态。
 
 ### Commit Message 格式
 
 采用 Conventional Commit 中文版，**纯净 message**：
 
 ```
-feat(ch01): 第01章·<章节标题>
+draft(ch02): 第02章·我不是7B 第一稿 2280字
 
-- 主要剧情（1-2点）
+- 情节类型 / 强度（细纲）
 - 关键伏笔/金手指亮相点
-- 五维评分 X/50
+- 置 WAIT_READ
 ```
+
+```
+review(ch02): R1 首读 HARD_REVISION (2 处)
+
+- 触发硬伤红线: 第3条章末无钩子, 第5条逻辑硬伤
+- 修改单: 协作/修改请求/第02章_修改单.md
+- 追读欲 5/10
+```
+
+```
+revise(ch02): 第1轮修订 修复硬伤
+
+- 章末加挡鞭后冷场转钩子
+- 守卫提前的因果在第3段补线
+- 置 WAIT_REREAD
+```
+
+```
+review(ch02): R2 复读 APPROVED
+
+- 修复确认
+- 追读欲 7/10
+- 进入工序3-5
+```
+
+```
+final(ch02): 第02章·我不是7B 最终通过
+
+- 五维评分 41/50
+- 数据库/progress/摘要均更新
+- 章末漂移检查通过
+```
+
+### 旧前缀仍保留（非协作场景）
+
+| 前缀 | 用途 |
+|------|------|
+| `fix(chXX)` | final 后再发现问题的修复 |
+| `chore(setting)` | 调整设定/数据库（非章节） |
+| `chore(claude)` | 修改 CLAUDE.md/项目规范 |
+| `chore(collab)` | 协作机制基础设施变更 |
+| `refactor(plot)` | 大幅调整剧情走向（影响多章） |
+| `docs(outline)` | 调整细纲（未影响正文） |
 
 ⚠️ **严禁出现任何 AI 协作者标记**，包括但不限于：
 - `Co-Authored-By: Claude ...`
@@ -150,36 +204,30 @@ feat(ch01): 第01章·<章节标题>
 
 每条 commit message 只包含项目内容本身，保持纯人类作品风貌。
 
-### 类型前缀
+### 提交流程（每回合通用）
 
-| 前缀 | 用途 |
-|------|------|
-| `feat(chXX)` | 新增章节 |
-| `fix(chXX)` | 修改已发布章节（剧情/typo/设定bug） |
-| `chore(setting)` | 调整设定/数据库（非章节） |
-| `chore(claude)` | 修改 CLAUDE.md/项目规范 |
-| `refactor(plot)` | 大幅调整剧情走向（影响多章） |
-| `docs(outline)` | 调整细纲（未影响正文） |
-
-### 提交流程
-
-1. 章末漂移检查通过
+1. END 日志已写
 2. `git status` 确认变更
-3. `git diff` 复核内容
-4. `git add <具体文件>`（禁止 `git add -A` 或 `git add .`）
-5. `git commit -m "<message>"`（HEREDOC格式）
-6. `git status` 验证 clean
+3. `git add <具体文件>`（禁止 `git add -A` 或 `git add .`）
+4. `git commit -m "<message>"`（HEREDOC 格式）
+5. `git status` 验证 clean
+6. 起 Monitor 等对方
+
+### 空轮规则
+
+启动后第一轮发现"不是我的回合"（仅写了一对 START/END 日志）→ **不 commit**。这一行日志变化会在下次本角色干活时被 git add 顺便带上。
 
 ### 禁止行为
 
 - ❌ 同一 commit 跨多章
-- ❌ 跳过章末漂移检查
-- ❌ 在数据库未更新时提交
+- ❌ `final(chXX)` 跳过章末漂移检查
+- ❌ `final(chXX)` 之外的回合擅自更新 `小说数据库.md` / `progress.md`
+- ❌ `final(chXX)` 未更新数据库就提交
 - ❌ 用 `git add -A` 或 `.`
 - ❌ 用 `--no-verify` 跳过钩子
-- ❌ 修改/重写已 commit 的章节用 `--amend`，必须新 commit（`fix(chXX)`）
+- ❌ 用 `--amend` 修改已 commit 的回合，必须新 commit
 - ❌ 未经用户确认推送到远程（`git push`）
-- ❌ commit message 含任何 AI 标记 / 协作者签名 / 工具签名（详见上文）
+- ❌ commit message 含任何 AI 标记 / 协作者签名 / 工具签名
 
 ---
 
@@ -245,13 +293,17 @@ feat(ch01): 第01章·<章节标题>
    bash 协作/.bin/log.sh <W|R> START "读队列：<状态>，<判断>+<即将做的动作>"
    ```
 3. 比对【下一步】角色与本会话身份：
-   - **是我** → 执行任务（W：工序0-2 或 工序3-5+commit；R：R1 或 R2）→ 更新队列+章节状态文件
-   - **不是我** → 跳过任务
+   - **是我** → 执行任务（W：工序0-2 或 revise 或 final；R：R1 或 R2）→ 更新队列+章节状态文件
+   - **不是我** → 跳过任务（空轮）
 4. **写 END 日志**：
    ```
    bash 协作/.bin/log.sh <W|R> END "<本轮实际产出/结论一句话>"
    ```
-5. **必须以下列 Monitor 调用结束本轮响应**（除非超时停环）：
+5. **回合 commit**（仅"是我"的实际工作回合执行；空轮跳过）：
+   - 按 CLAUDE.md 第七节回合 commit 类型表选前缀：`draft / review / revise / final`
+   - `git add <本回合产物>`（禁止 `-A`/`.`），message 用 HEREDOC
+   - 仅 `final(chXX)` 包含 `小说数据库.md` 与 `progress.md` 更新
+6. **必须以下列 Monitor 调用结束本轮响应**（除非超时停环）：
    ```
    Monitor(
      command="bash 协作/.bin/wait_for_role.sh <我的角色W或R> 1800 5",
@@ -260,27 +312,29 @@ feat(ch01): 第01章·<章节标题>
      persistent=false
    )
    ```
-6. Monitor 输出处理：
+7. Monitor 输出处理：
    - **READY** → Claude 自动唤醒 → 回到步骤 1
    - **TIMEOUT** → 写超时日志 `log.sh <W|R> TIMEOUT "30分钟无对方动作，停环"` → 输出"⚠️ 等待对方动作超过 30 分钟，请人工介入检查 [对方] 会话状态" → **不再发起新 Monitor，停环**
 
 **铁律**：
 - 每轮**必有一对** START/END 日志（空轮也记录，反映完整事件流）
+- "是我"的实际工作回合**必 commit**（draft/review/revise/final 选一）；空轮跳过
 - 一旦启动循环，每轮响应**必以 Monitor 调用结束**——不能"干完活就停"，否则对方完成时本会话无法被唤醒
 - 严禁不读队列就动手
 - 严禁绕过状态机
 - 严禁省略日志
+- 严禁省略 commit（实际工作回合无 commit = 违规，丢失对抗历史）
 - 用户可随时发消息打断循环（用户消息优先处理），用户希望恢复循环时本会话**保持身份锁定**
 
-### W-R 流程嵌入原工序
+### W-R 流程嵌入原工序（与回合 commit 对应）
 
-| 工序 | 执行规则 |
-|------|----------|
-| 0-1 | W 自做（创作前检查+细纲） |
-| 2 | W 写正文 → 队列置 WAIT_READ → 起 Monitor 等 R |
-| 2.5 | R 首读 + 必要时修改循环（W 在 WAIT_REVISE 时被 Monitor 唤醒改正文） |
-| 3-5 | R 通过后 W 才能做（质检/数据库/摘要） |
-| 漂移+commit | R 通过后 W 收尾 |
+| 工序 | 执行者 | 完成后 commit |
+|------|--------|---------------|
+| 0-2 | W 写细纲+正文 | `draft(chXX)` |
+| 2.5 R1 | R 首读 | `review(chXX)`（APPROVED 或 HARD_REVISION） |
+| 2.5 W 改 | W 改正文 | `revise(chXX)` |
+| 2.5 R2 | R 复读 | `review(chXX)`（APPROVED 或再次 HARD_REVISION） |
+| 3-5+漂移 | W 质检+DB+摘要+progress | `final(chXX)` |
 
 ### R 的硬伤红线（六条必改）
 

@@ -33,12 +33,17 @@
    ```
 3. 比对【下一步】角色与本会话身份：
    - **是我** → 执行任务（详见第三节状态机）→ 更新队列+章节状态
-   - **不是我** → 跳过任务
+   - **不是我** → 跳过任务（空轮）
 4. **写 END 日志**：
    ```
    bash 协作/.bin/log.sh <W|R> END "<本轮实际产出/结论一句话>"
    ```
-5. **必须以下列 Monitor 调用结束本轮响应**（除非超时退出循环）：
+5. **回合 commit**（仅"是我"的实际工作回合执行；空轮跳过）：
+   - 按本文件第十节回合 commit 表选前缀：`draft / review / revise / final`
+   - `git add <本回合产物>`（禁止 `-A`/`.`），message 用 HEREDOC 格式
+   - 仅 `final(chXX)` 包含 `小说数据库.md` 与 `progress.md` 更新
+   - 详见 `CLAUDE.md` 第七节
+6. **必须以下列 Monitor 调用结束本轮响应**（除非超时退出循环）：
    ```
    Monitor(
      command="bash 协作/.bin/wait_for_role.sh <我的角色W或R> 1800 5",
@@ -47,16 +52,18 @@
      persistent=false
    )
    ```
-6. Monitor 输出：
+7. Monitor 输出：
    - **READY** → Claude 自动唤醒 → 回到步骤 1
    - **TIMEOUT** → 写超时日志 `log.sh <W|R> TIMEOUT "30分钟无对方动作，停环"` → 输出告警 → 不再发起新 Monitor，停环
 
 **铁律**：
 - 每轮**必有一对** START/END 日志（空轮也记录，反映完整事件流）
+- "是我"的实际工作回合**必 commit**；空轮跳过 commit（日志变化下次带走）
 - 一旦启动，每轮响应**必以 Monitor 调用结束**——不能"干完活就停"，否则对方完成时本会话无法被唤醒
 - 严禁不读队列就动手
 - 严禁绕过状态机
 - 严禁省略日志（无日志 = 违规）
+- 严禁省略 commit（实际工作回合无 commit = 违规，丢失对抗历史）
 
 ---
 
@@ -188,20 +195,22 @@ R 觉得"启发性但边际模糊"的反馈 → 写入 R1/R2 报告的【SOFT_NO
 
 ---
 
-## 十、与 W 工序流的整合
+## 十、与 W 工序流的整合（含回合 commit 表）
 
-W 工序流（`CLAUDE.md` 第五节）在协作模式下的执行节奏：
+| 工序 | 执行者 | 完成后 commit | 含数据库更新？ |
+|------|--------|---------------|----------------|
+| 0-1 创作前检查+细纲 | W | 与工序2 一起 | ❌ |
+| 2 正文 | W | `draft(chXX): 第XX章·<标题> 第一稿 NNNN字` | ❌ |
+| 2.5 R1 首读 | R | `review(chXX): R1 首读 APPROVED/HARD_REVISION (...)` | ❌ |
+| 2.5 W 改 | W | `revise(chXX): 第N轮修订 ...` | ❌ |
+| 2.5 R2 复读 | R | `review(chXX): R2 复读 APPROVED/HARD_REVISION/FORCE_PASS (...)` | ❌ |
+| 3-5 质检+摘要+DB+progress+漂移 | W | `final(chXX): 第XX章·<标题> 最终通过 五维NN/50` | ✅ **必须** |
 
-| 工序 | 执行规则 |
-|------|----------|
-| 0 | 创作前检查（写前自做） |
-| 1 | 写细纲 |
-| 2 | 写正文 → 队列置 WAIT_READ → 起 Monitor 等 R |
-| 2.5 | R 首读 + 必要时修改循环（W 在 WAIT_REVISE 时被唤醒改正文） |
-| 3 | 质检（R 通过后才做） |
-| 4 | 更新数据库 |
-| 5 | 摘要 |
-| 末 | 漂移检查 + commit |
+**关键约束**：
+- 只有 `final(chXX)` 才更新 `小说数据库.md` 和 `progress.md`
+- `draft / review / revise` 只更新本回合产物 + 协作目录文件
+- 一章典型 commit 数：3 个（无修改） / 5 个（一轮修改） / 7 个（二轮修改）
+- 回合 commit 详细前缀表与样板 message：`CLAUDE.md` 第七节
 
 ---
 
@@ -286,6 +295,8 @@ bash 协作/.bin/log.sh <W|R> TIMEOUT "等待对方超过30分钟，停环"
 - ❌ 任一方不读队列就动手
 - ❌ 任一轮响应不以 Monitor 调用结束（除超时停环外）
 - ❌ 任一轮缺 START 或 END 日志
+- ❌ 实际工作回合不 commit（丢失对抗历史）
+- ❌ `final(chXX)` 之外的回合更新 `小说数据库.md` / `progress.md`
 - ❌ 同章修改超过 2 轮（自动 FORCE_PASS）
 - ❌ R 通过前 W 写下一章
-- ❌ R 通过前 W 更新数据库/摘要/commit
+- ❌ R 通过前 W 跑工序3-5
