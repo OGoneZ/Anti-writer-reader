@@ -117,17 +117,46 @@ def main() -> int:
     # 标点污染
     repeat_dash = len(re.findall(r"—{3,}", text))
     repeat_ellipsis = len(re.findall(r"…{2,}", text))
+    repeat_comma = len(re.findall(r"[，,]{2,}", text))
+    repeat_period = len(re.findall(r"[。.]{2,}", text))
     # 标点占比（标点字符 / 行内非空白字符）
     nonblank = re.sub(r"\s", "", body)
     punct_set = set("，。！？、；：…—·「」『』《》〈〉\"'（）【】!?,.;:-")
     punct_chars = sum(1 for c in nonblank if c in punct_set)
     punct_ratio = (punct_chars / len(nonblank) * 100) if nonblank else 0.0
 
+    # 句子被切成几行（意群切碎度）
+    # 算法：把 body 按 。！？!? 切句，每句包含的换行数 = 该句行数；统计平均
+    # 修剪：去除 body 内的 markdown 痕迹再切
+    sent_lines = []
+    for sent in re.split(r"(?<=[。！？!?])", body):
+        if not sent.strip():
+            continue
+        # 该句的有效行数 = 非空行数
+        line_count = sum(1 for l in sent.split("\n") if l.strip())
+        if line_count > 0:
+            sent_lines.append(line_count)
+    sl_avg, sl_med, sl_min, sl_max = stat_tuple(sent_lines)
+    # 切碎句率 = 一句被切成 ≥3 行的句子占比
+    fragmented_rate = (
+        sum(1 for n in sent_lines if n >= 3) / len(sent_lines) * 100
+        if sent_lines
+        else 0.0
+    )
+
+    # 多空行堆叠（≥3 个连续 \n 出现次数）
+    multi_blank = len(re.findall(r"\n[\s]*\n[\s]*\n[\s]*\n", body))
+
+    # 单字 / 双字独占段（段总有效字符 ≤2 的段数）
+    short_para = sum(1 for n in para_chars if 0 < n <= 2)
+    short_para_rate = (short_para / len(paras) * 100) if paras else 0.0
+
     total_eff = sum(para_chars)
 
     # 输出
-    out = f"""## 形式数据（自动·readability.py·只摆事实不裁决）
+    out = f"""## 形式数据（自动·readability.py·只摆事实·R 必须人工读+判断）
 
+### A 段·句·字密度
 | 指标 | 值 |
 |------|----|
 | 正文有效字符 | {total_eff} |
@@ -136,6 +165,17 @@ def main() -> int:
 | 段平均字数 / 中位 / 最短 / 最长 | {p_avg:.1f} / {p_med:.1f} / {p_min} / {p_max} |
 | 句平均字数 / 中位 / 最短 / 最长 | {s_avg:.1f} / {s_med:.1f} / {s_min} / {s_max} |
 | 短句率（≤5 字句占比） | {short_sent_rate:.1f}% |
+| 单字/双字独占段数 | {short_para}（{short_para_rate:.1f}%） |
+
+### B 意群切碎度（句子被换行打断成几行）
+| 指标 | 值 |
+|------|----|
+| 句平均行数 / 中位 / 最少 / 最多 | {sl_avg:.1f} / {sl_med:.1f} / {sl_min} / {sl_max} |
+| 切碎句率（一句被切 ≥3 行占比） | {fragmented_rate:.1f}% |
+
+### C 占位符·重复标点污染（防 W 换符号继续切）
+| 指标 | 值 |
+|------|----|
 | 非空行数 | {total_lines} |
 | 独占破折号行 | {dash_only}（{pct(dash_only, total_lines):.1f}%） |
 | 独占省略号行 | {ellipsis_only}（{pct(ellipsis_only, total_lines):.1f}%） |
@@ -143,7 +183,13 @@ def main() -> int:
 | 占位符行总占比 | {pct(placeholder, total_lines):.1f}% |
 | 重复破折号串（≥3 连续 —） | {repeat_dash} |
 | 重复省略号串（≥2 连续 …） | {repeat_ellipsis} |
+| 重复逗号串（≥2 连续 ，） | {repeat_comma} |
+| 重复句号串（≥2 连续 。） | {repeat_period} |
+| 多空行堆叠（≥3 连续空行） | {multi_blank} |
 | 标点字符占比（占非空白字符） | {punct_ratio:.1f}% |
+
+> ⚠️ 这是辅助数据。R 不能仅看数字下结论。R 必须**自己朗读**章节正文，
+> 在「番茄可读性」段填「连贯朗读检查」+「番茄路人模拟」，凭路人视角下二元判断。
 """
     print(out)
     return 0
